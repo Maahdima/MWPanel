@@ -26,6 +26,28 @@ func NewScheduler(mikrotikAdaptor *mikrotik.Adaptor) *Scheduler {
 	}
 }
 
+func (s *Scheduler) ensureScheduler(schedulerID *string, peerID, peerName string, expireTime *string) (*string, error) {
+	if expireTime == nil {
+		return nil, nil
+	}
+
+	if schedulerID != nil && strings.TrimSpace(*schedulerID) != "" {
+		err := s.updateScheduler(schedulerID, peerID, expireTime)
+		if err == nil {
+			return schedulerID, nil
+		}
+
+		if !httphelper.IsNotFound(err) && !mikrotikAlreadyExists(err) {
+			s.logger.Error("failed to update scheduler for wireguard peer", zap.Error(err))
+			return schedulerID, err
+		}
+
+		s.logger.Warn("scheduler could not be updated, using the named scheduler", zap.String("peer", peerName), zap.Error(err))
+	}
+
+	return s.createScheduler(peerID, peerName, expireTime)
+}
+
 func (s *Scheduler) createScheduler(peerID, peerName string, expireTime *string) (*string, error) {
 	if expireTime == nil {
 		return nil, nil
@@ -37,9 +59,10 @@ func (s *Scheduler) createScheduler(peerID, peerName string, expireTime *string)
 		return nil, err
 	}
 
+	name := schedulerName(peerName)
 	scheduler := mikrotik.Scheduler{
 		Comment:   utils.Ptr(common.SchedulerComment + peerName),
-		Name:      common.SchedulerName + peerName,
+		Name:      name,
 		StartDate: startDate,
 		StartTime: utils.Ptr(common.SchedulerStartTime),
 		Interval:  utils.Ptr(common.SchedulerInterval),
@@ -48,12 +71,51 @@ func (s *Scheduler) createScheduler(peerID, peerName string, expireTime *string)
 	}
 
 	createdScheduler, err := s.mikrotikAdaptor.CreateScheduler(context.Background(), scheduler)
-	if err != nil {
+	if err == nil {
+		return &createdScheduler.ID, nil
+	}
+
+	if !mikrotikAlreadyExists(err) {
 		s.logger.Error("failed to create scheduler for wireguard peer", zap.Error(err))
 		return nil, err
 	}
 
-	return &createdScheduler.ID, nil
+	existing, findErr := s.findSchedulerByName(name)
+	if findErr != nil {
+		return nil, findErr
+	}
+
+	if existing == nil || strings.TrimSpace(existing.ID) == "" {
+		s.logger.Error("scheduler name is taken but the scheduler was not found", zap.String("name", name), zap.Error(err))
+		return nil, err
+	}
+
+	s.logger.Warn("reusing scheduler that already exists for this peer", zap.String("name", name), zap.String("schedulerID", existing.ID))
+	return s.adoptScheduler(existing, peerID, expireTime)
+}
+
+func (s *Scheduler) adoptScheduler(existing *mikrotik.Scheduler, peerID string, expireTime *string) (*string, error) {
+	id := existing.ID
+	if err := s.updateScheduler(&id, peerID, expireTime); err != nil {
+		return nil, err
+	}
+
+	if _, err := s.mikrotikAdaptor.UpdateScheduler(context.Background(), id, mikrotik.Scheduler{
+		Disabled: "false",
+	}); err != nil {
+		s.logger.Warn("failed to enable existing scheduler", zap.String("schedulerID", id), zap.Error(err))
+	}
+
+	return &id, nil
+}
+
+func (s *Scheduler) findSchedulerByName(name string) (*mikrotik.Scheduler, error) {
+	schedulers, err := s.mikrotikAdaptor.FetchSchedulers(context.Background())
+	if err != nil {
+		return nil, err
+	}
+
+	return findScheduler(schedulers, name), nil
 }
 
 func (s *Scheduler) updateScheduler(schedulerID *string, peerID string, expireTime *string) error {
@@ -98,6 +160,28 @@ func (s *Scheduler) deleteScheduler(schedulerID *string) error {
 
 func schedulerOnEvent(peerID string) string {
 	return fmt.Sprintf(common.SchedulerEvent, peerID)
+}
+
+func schedulerName(peerName string) string {
+	return common.SchedulerName + peerName
+}
+
+func mikrotikAlreadyExists(err error) bool {
+	if err == nil {
+		return false
+	}
+
+	return strings.Contains(strings.ToLower(err.Error()), "already exists")
+}
+
+func findScheduler(schedulers []mikrotik.Scheduler, name string) *mikrotik.Scheduler {
+	for i := range schedulers {
+		if schedulers[i].Name == name {
+			return &schedulers[i]
+		}
+	}
+
+	return nil
 }
 
 func toMikrotikDate(isoDate *string) (*string, error) {

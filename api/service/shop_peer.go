@@ -170,8 +170,12 @@ func (w *WgPeer) ApplyCharge(peerID uint, addBytes int64, addDays int) (model.Pe
 				w.logger.Warn("failed to enable queue for charged peer", zap.Error(err), zap.String("peerID", peer.PeerID))
 			}
 		}
-		if peer.SchedulerID != nil {
-			if _, err := w.mikrotikAdaptor.UpdateScheduler(context.Background(), *peer.SchedulerID, mikrotik.Scheduler{
+		enableSchedulerID := schedulerID
+		if enableSchedulerID == nil {
+			enableSchedulerID = peer.SchedulerID
+		}
+		if enableSchedulerID != nil && strings.TrimSpace(*enableSchedulerID) != "" {
+			if _, err := w.mikrotikAdaptor.UpdateScheduler(context.Background(), *enableSchedulerID, mikrotik.Scheduler{
 				Disabled: strconv.FormatBool(false),
 			}); err != nil {
 				w.logger.Warn("failed to enable scheduler for charged peer", zap.Error(err), zap.String("peerID", peer.PeerID))

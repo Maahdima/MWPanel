@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { DotsHorizontalIcon } from '@radix-ui/react-icons'
-import { IconCheck, IconX } from '@tabler/icons-react'
+import { IconCheck, IconListDetails, IconX } from '@tabler/icons-react'
 import { Order } from '@/schema/order'
 import { toast } from 'sonner'
 import { handleServerError } from '@/utils/handle-server-error.ts'
@@ -20,36 +20,31 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu.tsx'
+import { OrderDetailsDialog } from '@/features/orders/components/order-details-dialog.tsx'
+import {
+  canReview,
+  formatCard,
+  formatTomans,
+  lineName,
+  orderLines,
+} from '@/features/orders/components/order-display.ts'
 
-function formatCard(card: string) {
-  const digits = card.replace(/\D/g, '')
-  if (digits.length < 4) return card || '—'
-  return digits.replace(/(.{4})/g, '$1-').replace(/-$/, '')
-}
-
-function canReview(order: Order) {
-  return order.status === 'pending' || order.status === 'expired'
-}
-
-export function OrderAcceptButton({ order }: Readonly<{ order: Order }>) {
+export function OrderRowActions({ order }: Readonly<{ order: Order }>) {
+  const [detailsOpen, setDetailsOpen] = useState(false)
   const [acceptOpen, setAcceptOpen] = useState(false)
   const [rejectOpen, setRejectOpen] = useState(false)
   const accept = useAcceptOrderMutation()
   const reject = useRejectOrderMutation()
+  const reviewable = canReview(order)
 
-  if (!canReview(order)) {
-    return <span className='text-muted-foreground'>-</span>
-  }
-
-  const details = [
+  const summary = [
     ['Tracking', order.tracking_code || '—'],
-    ['Amount', `${order.amount_tomans.toLocaleString('en-US')} toman`],
+    ['Amount', formatTomans(order.amount_tomans)],
     ['Payer card', formatCard(order.payer_card)],
-    ['Config', order.peer_name || order.config_name || '—'],
-    ['Plan', order.plan_name || order.plan_title || '—'],
     ['Telegram', order.username ? `@${order.username}` : order.chat_id || '—'],
   ]
 
@@ -66,23 +61,41 @@ export function OrderAcceptButton({ order }: Readonly<{ order: Order }>) {
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align='end'>
-          <DropdownMenuItem onClick={() => setAcceptOpen(true)}>
-            Accept
+          <DropdownMenuItem onClick={() => setDetailsOpen(true)}>
+            Details
             <DropdownMenuShortcut>
-              <IconCheck size={16} />
+              <IconListDetails size={16} />
             </DropdownMenuShortcut>
           </DropdownMenuItem>
-          <DropdownMenuItem
-            onClick={() => setRejectOpen(true)}
-            className='text-red-500!'
-          >
-            Reject
-            <DropdownMenuShortcut>
-              <IconX size={16} />
-            </DropdownMenuShortcut>
-          </DropdownMenuItem>
+          {reviewable ? (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => setAcceptOpen(true)}>
+                Accept
+                <DropdownMenuShortcut>
+                  <IconCheck size={16} />
+                </DropdownMenuShortcut>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => setRejectOpen(true)}
+                className='text-red-500!'
+              >
+                Reject
+                <DropdownMenuShortcut>
+                  <IconX size={16} />
+                </DropdownMenuShortcut>
+              </DropdownMenuItem>
+            </>
+          ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
+
+      <OrderDetailsDialog
+        order={order}
+        open={detailsOpen}
+        onOpenChange={setDetailsOpen}
+      />
+
       <Dialog open={acceptOpen} onOpenChange={setAcceptOpen}>
         <DialogContent>
           <DialogHeader>
@@ -92,15 +105,9 @@ export function OrderAcceptButton({ order }: Readonly<{ order: Order }>) {
               Telegram.
             </DialogDescription>
           </DialogHeader>
-          <DialogBody>
-            <dl className='grid grid-cols-1 gap-3 text-sm'>
-              {details.map(([label, value]) => (
-                <div key={label} className='min-w-0'>
-                  <dt className='text-muted-foreground'>{label}</dt>
-                  <dd className='font-medium wrap-break-word'>{value}</dd>
-                </div>
-              ))}
-            </dl>
+          <DialogBody className='space-y-4'>
+            <Summary fields={summary} />
+            <ReviewLines order={order} />
           </DialogBody>
           <DialogFooter>
             <Button
@@ -128,6 +135,7 @@ export function OrderAcceptButton({ order }: Readonly<{ order: Order }>) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
       <Dialog open={rejectOpen} onOpenChange={setRejectOpen}>
         <DialogContent>
           <DialogHeader>
@@ -137,15 +145,9 @@ export function OrderAcceptButton({ order }: Readonly<{ order: Order }>) {
               accepted. The config is not changed.
             </DialogDescription>
           </DialogHeader>
-          <DialogBody>
-            <dl className='grid grid-cols-1 gap-3 text-sm'>
-              {details.map(([label, value]) => (
-                <div key={label} className='min-w-0'>
-                  <dt className='text-muted-foreground'>{label}</dt>
-                  <dd className='font-medium wrap-break-word'>{value}</dd>
-                </div>
-              ))}
-            </dl>
+          <DialogBody className='space-y-4'>
+            <Summary fields={summary} />
+            <ReviewLines order={order} />
           </DialogBody>
           <DialogFooter>
             <Button
@@ -175,5 +177,37 @@ export function OrderAcceptButton({ order }: Readonly<{ order: Order }>) {
         </DialogContent>
       </Dialog>
     </>
+  )
+}
+
+function Summary({ fields }: Readonly<{ fields: string[][] }>) {
+  return (
+    <dl className='grid grid-cols-2 gap-3 text-sm'>
+      {fields.map(([label, value]) => (
+        <div key={label} className='min-w-0'>
+          <dt className='text-muted-foreground'>{label}</dt>
+          <dd className='font-medium wrap-break-word'>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+function ReviewLines({ order }: Readonly<{ order: Order }>) {
+  const lines = orderLines(order)
+  return (
+    <ul className='space-y-1.5 text-sm'>
+      {lines.map((item, index) => (
+        <li
+          key={`${item.config_name}-${index}`}
+          className='flex items-center justify-between gap-3 rounded-lg border px-3 py-2'
+        >
+          <span className='min-w-0 truncate font-medium'>{lineName(item)}</span>
+          <span className='text-muted-foreground shrink-0 capitalize'>
+            {item.kind}
+          </span>
+        </li>
+      ))}
+    </ul>
   )
 }

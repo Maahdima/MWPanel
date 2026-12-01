@@ -3,6 +3,8 @@ package mikrotik
 import (
 	"context"
 
+	"go.uber.org/zap"
+
 	"github.com/maahdima/mwp/api/common"
 )
 
@@ -16,6 +18,18 @@ type Scheduler struct {
 	Interval  *string `json:"interval,omitempty"`
 	Policy    *string `json:"policy,omitempty"`
 	OnEvent   *string `json:"on-event,omitempty"`
+}
+
+func (a *Adaptor) FetchSchedulers(c context.Context) ([]Scheduler, error) {
+	var schedulers []Scheduler
+
+	httpClient := a.mwpClient.GetClient(nil)
+	if err := httpClient.Get(c, common.SchedulerPath, &schedulers); err != nil {
+		a.logger.Error("failed to get schedulers", zap.Error(err))
+		return nil, err
+	}
+
+	return schedulers, nil
 }
 
 func (a *Adaptor) CreateScheduler(c context.Context, scheduler Scheduler) (*Scheduler, error) {

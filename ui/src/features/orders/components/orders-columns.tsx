@@ -1,33 +1,52 @@
+import { useState } from 'react'
 import { ColumnDef } from '@tanstack/react-table'
+import { IconAlertCircle } from '@tabler/icons-react'
 import { Order } from '@/schema/order'
 import { formatPanelDateTime } from '@/lib/format-date.ts'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge.tsx'
-import { OrderAcceptButton } from '@/features/orders/components/order-accept-button.tsx'
+import { OrderDetailsDialog } from '@/features/orders/components/order-details-dialog.tsx'
+import {
+  formatCard,
+  formatTomans,
+  lineName,
+  orderLines,
+  orderStatusClass,
+} from '@/features/orders/components/order-display.ts'
+import { OrderRowActions } from '@/features/orders/components/order-row-actions.tsx'
 import { DataTableColumnHeader } from '@/features/shared-components/table/data-table-column-header.tsx'
 
 function formatWhen(unix?: number | null) {
   return formatPanelDateTime(unix)
 }
 
-function formatCard(card: string) {
-  const digits = card.replace(/\D/g, '')
-  if (digits.length < 4) return card || '—'
-  return digits.replace(/(.{4})/g, '$1-').replace(/-$/, '')
-}
+function ConfigCell({ order }: Readonly<{ order: Order }>) {
+  const [open, setOpen] = useState(false)
+  const lines = orderLines(order)
+  const extra = lines.length - 1
+  const failed = Boolean(order.failure_reason)
 
-function formatTomans(amount: number) {
-  return `${amount.toLocaleString('en-US')} toman`
-}
-
-const statusClass: Record<string, string> = {
-  paid: 'border-transparent bg-emerald-600 text-white',
-  pending: 'border-transparent bg-amber-500 text-white',
-  fulfilling: 'border-transparent bg-sky-600 text-white',
-  failed: 'border-transparent bg-destructive text-white',
-  cancelled: 'border-transparent bg-muted text-muted-foreground',
-  expired: 'border-transparent bg-muted text-muted-foreground',
-  rejected: 'border-transparent bg-destructive text-white',
+  return (
+    <>
+      <button
+        type='button'
+        onClick={() => setOpen(true)}
+        className='hover:bg-muted/70 -mx-1 flex max-w-56 items-center gap-1.5 rounded-md px-1 py-0.5 text-left'
+        title='View order details'
+      >
+        <span className='truncate'>{lineName(lines[0])}</span>
+        {extra > 0 ? (
+          <Badge variant='secondary' className='px-1.5'>
+            +{extra}
+          </Badge>
+        ) : null}
+        {failed ? (
+          <IconAlertCircle className='text-destructive size-3.5 shrink-0' />
+        ) : null}
+      </button>
+      <OrderDetailsDialog order={order} open={open} onOpenChange={setOpen} />
+    </>
+  )
 }
 
 export const ordersColumns: ColumnDef<Order>[] = [
@@ -43,17 +62,19 @@ export const ordersColumns: ColumnDef<Order>[] = [
         order.plan_title,
         order.chat_id,
         order.peer_name,
+        order.failure_reason,
+        ...orderLines(order).flatMap((item) => [
+          item.config_name,
+          item.peer_name,
+          item.plan_title,
+        ]),
       ]
         .filter(Boolean)
         .join(' '),
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title='Config' />
     ),
-    cell: ({ row }) => (
-      <div className='w-fit text-nowrap'>
-        {row.original.peer_name || row.original.config_name || 'N/A'}
-      </div>
-    ),
+    cell: ({ row }) => <ConfigCell order={row.original} />,
     meta: { className: cn('pl-3') },
   },
   {
@@ -82,7 +103,7 @@ export const ordersColumns: ColumnDef<Order>[] = [
       <DataTableColumnHeader column={column} title='Plan' />
     ),
     cell: ({ row }) => (
-      <div className='text-nowrap'>
+      <div className='font-iranyekan max-w-40 truncate' dir='auto'>
         {row.original.plan_name || row.original.plan_title || '—'}
       </div>
     ),
@@ -120,7 +141,7 @@ export const ordersColumns: ColumnDef<Order>[] = [
     cell: ({ row }) => (
       <div className='flex items-center gap-1'>
         <Badge
-          className={statusClass[row.original.status] ?? ''}
+          className={orderStatusClass[row.original.status] ?? ''}
           variant='outline'
         >
           {row.original.status}
@@ -188,22 +209,7 @@ export const ordersColumns: ColumnDef<Order>[] = [
     meta: { className: cn('border-l border-r') },
   },
   {
-    accessorKey: 'failure_reason',
-    header: ({ column }) => (
-      <DataTableColumnHeader column={column} title='Failure' />
-    ),
-    cell: ({ row }) => (
-      <div
-        className='max-w-56 truncate'
-        title={row.original.failure_reason ?? ''}
-      >
-        {row.original.failure_reason || 'N/A'}
-      </div>
-    ),
-    meta: { className: cn('border-l border-r') },
-  },
-  {
     id: 'actions',
-    cell: ({ row }) => <OrderAcceptButton order={row.original} />,
+    cell: ({ row }) => <OrderRowActions order={row.original} />,
   },
 ]

@@ -862,16 +862,8 @@ func (w *WgPeer) handleScheduler(peer *model.Peer, req *schema.UpdatePeerRequest
 		return nil, nil
 	}
 
-	if req.ExpireTime != nil && peer.SchedulerID == nil {
-		return w.scheduler.createScheduler(peer.PeerID, peer.Name, req.ExpireTime)
-	}
-
-	if req.ExpireTime != nil && peer.SchedulerID != nil {
-		err := w.scheduler.updateScheduler(peer.SchedulerID, peer.PeerID, req.ExpireTime)
-		if err != nil {
-			w.logger.Error("failed to update scheduler for wireguard peer", zap.Error(err))
-			return peer.SchedulerID, err
-		}
+	if req.ExpireTime != nil {
+		return w.scheduler.ensureScheduler(peer.SchedulerID, peer.PeerID, peer.Name, req.ExpireTime)
 	}
 
 	return peer.SchedulerID, nil
