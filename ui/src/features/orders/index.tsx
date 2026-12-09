@@ -11,6 +11,7 @@ import { ProfileDropdown } from '@/components/profile-dropdown'
 import { Search } from '@/components/search'
 import { ThemeSwitch } from '@/components/theme-switch'
 import { ordersColumns } from '@/features/orders/components/orders-columns.tsx'
+import { OrdersSummary } from '@/features/orders/components/orders-summary.tsx'
 import { DataTableSkeleton } from '@/features/shared-components/table/data-table-skeleton.tsx'
 import { DataTable } from '@/features/shared-components/table/data-table.tsx'
 
@@ -61,6 +62,8 @@ export default function Orders() {
             <span>Refresh</span>
           </Button>
         </div>
+
+        <OrdersSummary orders={data} isLoading={isLoading} />
 
         <div className='-mx-4 flex-1 overflow-auto px-4 py-1 lg:flex-row lg:space-y-0 lg:space-x-12'>
           {isLoading ? (
